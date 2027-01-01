@@ -27,8 +27,8 @@ def url_to_file(candidate: dict):
 
 def file_to_xls(candidate: dict):
     """Function used to convert a DataRecord instance of File to a XLSFile DataRecord."""
-    xls = pd.ExcelFile(io.BytesIO(candidate["contents"]), engine="openpyxl")
-    return {"number_sheets": len(xls.sheet_names), "sheet_names": xls.sheet_names}
+    with pd.ExcelFile(io.BytesIO(candidate["contents"]), engine="openpyxl") as xls:
+        return {"number_sheets": len(xls.sheet_names), "sheet_names": xls.sheet_names}
 
 
 def xls_to_tables(candidate: dict):
@@ -37,20 +37,21 @@ def xls_to_tables(candidate: dict):
     sheet_names = candidate["sheet_names"]
 
     records = []
-    for sheet_name in sheet_names:
-        dataframe = pd.read_excel(io.BytesIO(xls_bytes), sheet_name=sheet_name, engine="openpyxl")
+    if not sheet_names:
+        return records
 
-        # TODO extend number of rows with dynamic sizing of context length
-        # construct data record
-        record = {}
-        rows = []
-        for row in dataframe.values[:100]:
-            row_record = [str(x) for x in row]
-            rows += [row_record]
-        record["rows"] = rows[:MAX_ROWS]
-        record["filename"] = candidate["filename"]
-        record["header"] = dataframe.columns.values.tolist()
-        record["name"] = candidate["filename"].split("/")[-1] + "_" + sheet_name
-        records.append(record)
+    with pd.ExcelFile(io.BytesIO(xls_bytes), engine="openpyxl") as xls:
+        for sheet_name in sheet_names:
+            dataframe = xls.parse(sheet_name=sheet_name, nrows=MAX_ROWS)
+            # DataFrame.values coerces integer IDs to floats alongside decimal columns.
+            rows = [[str(x) for x in row] for row in dataframe.itertuples(index=False, name=None)]
+            records.append(
+                {
+                    "rows": rows,
+                    "filename": candidate["filename"],
+                    "header": dataframe.columns.tolist(),
+                    "name": candidate["filename"].split("/")[-1] + "_" + sheet_name,
+                }
+            )
 
     return records
